@@ -1,14 +1,26 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { QRCodeCanvas } from "qrcode.react";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+interface RoomItem {
+  number: string;
+  active: boolean;
+}
 
 interface HotelConfig {
   id: string;
   name: string;
   city: string;
   logo: string;
-  roomCount: number;
   themeColor: string;
+  description: string;
+  wifiInfo: string;
+  websiteUrl: string;
+  knowledgeNotes: string[];
+  rooms: RoomItem[];
 }
 
 const DEFAULT_HOTELS: HotelConfig[] = [
@@ -17,311 +29,591 @@ const DEFAULT_HOTELS: HotelConfig[] = [
     name: "Kenzi Tower Hotel",
     city: "Casablanca",
     logo: "",
-    roomCount: 237,
-    themeColor: "#c5a880",
-  },
-  {
-    id: "royal-mansour",
-    name: "Royal Mansour",
-    city: "Marrakech",
-    logo: "",
-    roomCount: 53,
     themeColor: "#d4af37",
-  },
-  {
-    id: "la-mamounia",
-    name: "La Mamounia",
-    city: "Marrakech",
-    logo: "",
-    roomCount: 209,
-    themeColor: "#b89758",
+    description: "Hôtel 5 étoiles au Twin Center à Casablanca.",
+    wifiInfo: "Réseau 'Kenzi-Guest', accès libre.",
+    websiteUrl: "",
+    knowledgeNotes: ["Sky 28 : 17h à 01h au 28ème étage.", "Sensori Spa : 09h à 21h."],
+    rooms: Array.from({ length: 10 }, (_, i) => ({ number: String(101 + i), active: true })),
   },
 ];
 
 export default function AdminHotelPanel() {
   const [hotels, setHotels] = useState<HotelConfig[]>(DEFAULT_HOTELS);
-  const [selectedHotel, setSelectedHotel] = useState<HotelConfig>(DEFAULT_HOTELS[0]);
+  const [editingHotel, setEditingHotel] = useState<HotelConfig | null>(null);
 
-  const [name, setName] = useState("");
-  const [city, setCity] = useState("Casablanca");
-  const [roomCount, setRoomCount] = useState<number>(60);
-  const [themeColor, setThemeColor] = useState("#d4af37");
-  const [logoPreview, setLogoPreview] = useState<string>("");
-  const [copiedRoom, setCopiedRoom] = useState<number | null>(null);
+  // Formulaire de création
+  const [newName, setNewName] = useState("");
+  const [newCity, setNewCity] = useState("Casablanca");
+  const [newRoomCount, setNewRoomCount] = useState<number>(10);
+  const [newColor, setNewColor] = useState("#d4af37");
+  const [newLogo, setNewLogo] = useState("");
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file && (file.type === "image/png" || file.type === "image/jpeg" || file.type === "image/webp")) {
+  // État du panneau d'édition
+  const [noteInput, setNoteInput] = useState("");
+  const [scrapeUrl, setScrapeUrl] = useState("");
+  const [scraping, setScraping] = useState(false);
+  const [newRoomNumber, setNewRoomNumber] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [copiedRoom, setCopiedRoom] = useState<string | null>(null);
+  const [origin, setOrigin] = useState("");
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    fetch(`${API_BASE_URL}/api/hotels`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.hotels) && data.hotels.length > 0) {
+          setHotels(data.hotels);
+        }
+      })
+      .catch(() => {
+        // Fallback local si le backend est arrêté
+      });
+  }, []);
+
+  const readImageAsDataUrl = (file: File, cb: (url: string) => void) => {
+    if (["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setLogoPreview(reader.result as string);
-      };
+      reader.onloadend = () => cb(reader.result as string);
       reader.readAsDataURL(file);
     } else {
-      alert("Veuillez sélectionner une image au format PNG, JPEG ou WebP.");
+      alert("Veuillez choisir un fichier PNG, JPEG ou WebP.");
     }
   };
 
-  const handleCreateHotel = (e: React.FormEvent) => {
+  const handleCreateHotel = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!newName.trim()) return;
 
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-    const newHotel: HotelConfig = {
+    const slug = newName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+    const rooms: RoomItem[] = Array.from({ length: Math.max(1, Number(newRoomCount)) }, (_, i) => ({
+      number: String(101 + i),
+      active: true,
+    }));
+
+    const hotel: HotelConfig = {
       id: slug || `hotel-${Date.now()}`,
-      name,
-      city,
-      logo: logoPreview,
-      roomCount: Number(roomCount),
-      themeColor,
+      name: newName.trim(),
+      city: newCity.trim(),
+      logo: newLogo,
+      themeColor: newColor,
+      description: "",
+      wifiInfo: "",
+      websiteUrl: "",
+      knowledgeNotes: [],
+      rooms,
     };
 
-    setHotels([newHotel, ...hotels]);
-    setSelectedHotel(newHotel);
-    setName("");
-    setRoomCount(60);
-    setLogoPreview("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/hotels`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(hotel),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setHotels((prev) => [data.hotel, ...prev]);
+        setEditingHotel(data.hotel);
+      } else {
+        setHotels((prev) => [hotel, ...prev]);
+        setEditingHotel(hotel);
+      }
+    } catch {
+      setHotels((prev) => [hotel, ...prev]);
+      setEditingHotel(hotel);
+    }
+
+    setNewName("");
+    setNewRoomCount(10);
+    setNewLogo("");
   };
 
-  const handleeleteHotel = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const remaining = hotels.filter((h) => h.id !== id);
-    setHotels(remaining);
-    if (selectedHotel?.id === id && remaining.length > 0) {
-      setSelectedHotel(remaining[0]);
+  const handleDeleteHotel = async (id: string) => {
+    if (!confirm("Supprimer définitivement cet hôtel ?")) return;
+    try {
+      await fetch(`${API_BASE_URL}/api/hotels/${id}`, { method: "DELETE" });
+    } catch {
+      // Ignorer si hors ligne
+    }
+    setHotels((prev) => prev.filter((h) => h.id !== id));
+    if (editingHotel?.id === id) setEditingHotel(null);
+  };
+
+  const handleSaveEdit = async (updatedHotel: HotelConfig) => {
+    setSaving(true);
+    setEditingHotel(updatedHotel);
+    setHotels((prev) => prev.map((h) => (h.id === updatedHotel.id ? updatedHotel : h)));
+    try {
+      await fetch(`${API_BASE_URL}/api/hotels/${updatedHotel.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updatedHotel),
+      });
+    } catch {
+      // Sauvegarde locale conservée
+    } finally {
+      setSaving(false);
     }
   };
 
-  const copyRoomLink = (roomNum: number) => {
-    const url = `${window.location.origin}/?hotel=${selectedHotel.id}&room=${roomNum}`;
-    navigator.clipboard.writeText(url);
-    setCopiedRoom(roomNum);
-    setTimeout(() => setCopiedRoom(null), 1800);
+  const handleAddNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingHotel || !noteInput.trim()) return;
+    const updated = {
+      ...editingHotel,
+      knowledgeNotes: [...editingHotel.knowledgeNotes, noteInput.trim()],
+    };
+    setNoteInput("");
+    handleSaveEdit(updated);
   };
 
-  const totalSuites = hotels.reduce((acc, h) => acc + h.roomCount, 0);
+  const handleRemoveNote = (index: number) => {
+    if (!editingHotel) return;
+    const updated = {
+      ...editingHotel,
+      knowledgeNotes: editingHotel.knowledgeNotes.filter((_, i) => i !== index),
+    };
+    handleSaveEdit(updated);
+  };
 
-  return (
-    <div style={{ minHeight: "100vh", backgroundColor: "#0b0e14", color: "#e2e8f0", fontFamily: "system-ui, -apple-system, sans-serif", padding: "32px 24px" }}>
-      <div style={{ maxWidth: "1280px", margin: "0 auto" }}>
-        
-        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(212,175,55,0.2)", paddingBottom: "24px", marginBottom: "32px" }}>
-          <div>
-            <div style={{ fontSize: "11px", letterSpacing: "2px", textTransform: "uppercase", color: "#d4af37", fontWeight: 700, marginBottom: "6px" }}>
-              Architecture Concierge Multi-Hôtels
+  const handleScrapeWebsite = async (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || !editingHotel || !scrapeUrl.trim()) return;
+    e.preventDefault();
+    setScraping(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/scrape-hotel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: scrapeUrl.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const updated = {
+          ...editingHotel,
+          websiteUrl: data.url,
+          knowledgeNotes: [
+            ...editingHotel.knowledgeNotes,
+            `[Extrait web - ${data.url}] : ${data.extracted_text}`,
+          ],
+        };
+        handleSaveEdit(updated);
+        setScrapeUrl("");
+      } else {
+        alert(data.error || "Impossible d'extraire ce site.");
+      }
+    } catch {
+      alert("Le backend n'est pas joignable pour extraire ce lien.");
+    } finally {
+      setScraping(false);
+    }
+  };
+
+  const handleAddRoom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingHotel || !newRoomNumber.trim()) return;
+    if (editingHotel.rooms.some((r) => r.number === newRoomNumber.trim())) {
+      alert("Cette chambre existe déjà.");
+      return;
+    }
+    const updated = {
+      ...editingHotel,
+      rooms: [...editingHotel.rooms, { number: newRoomNumber.trim(), active: true }],
+    };
+    setNewRoomNumber("");
+    handleSaveEdit(updated);
+  };
+
+  const toggleRoomActive = (roomNum: string) => {
+    if (!editingHotel) return;
+    const updated = {
+      ...editingHotel,
+      rooms: editingHotel.rooms.map((r) =>
+        r.number === roomNum ? { ...r, active: !r.active } : r
+      ),
+    };
+    handleSaveEdit(updated);
+  };
+
+  const copyRoomLink = (hotelId: string, roomNum: string) => {
+    const url = `${origin}/?hotel=${hotelId}&room=${roomNum}`;
+    navigator.clipboard.writeText(url);
+    setCopiedRoom(roomNum);
+    setTimeout(() => setCopiedRoom(null), 1500);
+  };
+
+  // --- VUE D'ÉDITION D'UN HÔTEL ---
+  if (editingHotel) {
+    return (
+      <div className="min-h-screen bg-[#0b0e14] text-slate-100 p-6 font-sans">
+        <div className="max-w-7xl mx-auto">
+          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5 mb-6">
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => setEditingHotel(null)}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm cursor-pointer"
+              >
+                ← Retour
+              </button>
+              <div
+                className="w-12 h-12 rounded-xl flex items-center justify-center font-bold overflow-hidden border"
+                style={{ borderColor: editingHotel.themeColor, backgroundColor: "rgba(255,255,255,0.05)" }}
+              >
+                {editingHotel.logo ? (
+                  <img src={editingHotel.logo} alt={editingHotel.name} className="w-full h-full object-contain" />
+                ) : (
+                  <span style={{ color: editingHotel.themeColor }}>{editingHotel.name.charAt(0)}</span>
+                )}
+              </div>
+              <div>
+                <h1 className="text-2xl font-bold">{editingHotel.name}</h1>
+                <p className="text-xs text-slate-400">
+                  {editingHotel.city} • {editingHotel.rooms.length} chambres • {saving ? "Sauvegarde..." : "Enregistré"}
+                </p>
+              </div>
             </div>
-            <h1 style={{ fontSize: "28px", margin: 0, fontWeight: 700, letterSpacing: "-0.5px", color: "#ffffff" }}>
-              Console d'Administration
-            </h1>
+            <button
+              onClick={() => handleSaveEdit(editingHotel)}
+              style={{ backgroundColor: editingHotel.themeColor }}
+              className="text-slate-950 font-bold px-5 py-2.5 rounded-lg text-sm cursor-pointer"
+            >
+              Enregistrer les modifications
+            </button>
+          </header>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* PANNEAU GAUCHE : Logo, description, Wi-Fi, Mini-chat infos, Lien site web */}
+            <aside className="lg:col-span-5 space-y-5 bg-slate-900/60 border border-slate-800 rounded-2xl p-5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Nom & Couleur du thème</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={editingHotel.name}
+                    onChange={(e) => setEditingHotel({ ...editingHotel, name: e.target.value })}
+                    className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="color"
+                    value={editingHotel.themeColor}
+                    onChange={(e) => setEditingHotel({ ...editingHotel, themeColor: e.target.value })}
+                    className="w-12 h-10 rounded cursor-pointer bg-transparent border border-slate-700"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Modifier le logo (.PNG / .JPG)</label>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      readImageAsDataUrl(file, (logo) => handleSaveEdit({ ...editingHotel, logo }));
+                    }
+                  }}
+                  className="text-xs text-slate-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Description de l'hôtel</label>
+                <textarea
+                  rows={3}
+                  value={editingHotel.description}
+                  onChange={(e) => setEditingHotel({ ...editingHotel, description: e.target.value })}
+                  placeholder="Décrivez l'ambiance, les services, la localisation..."
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Informations Wi-Fi</label>
+                <input
+                  type="text"
+                  value={editingHotel.wifiInfo}
+                  onChange={(e) => setEditingHotel({ ...editingHotel, wifiInfo: e.target.value })}
+                  placeholder="ex: Réseau 123X — Mot de passe : K"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+
+              {/* Lien site web + Entrée */}
+              <div className="border-t border-slate-800 pt-4">
+                <label className="block text-xs font-semibold text-amber-400 mb-1">
+                  Coller le site web de l'hôtel (appuyer sur Entrée pour copier les infos)
+                </label>
+                <input
+                  type="url"
+                  value={scrapeUrl}
+                  onChange={(e) => setScrapeUrl(e.target.value)}
+                  onKeyDown={handleScrapeWebsite}
+                  placeholder="https://www.exemple-hotel.com"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                />
+                {scraping && <p className="text-xs text-amber-400 mt-1">Extraction des informations en cours...</p>}
+              </div>
+
+              {/* Mini-chat pour ajouter des paragraphes / particularités */}
+              <div className="border-t border-slate-800 pt-4">
+                <label className="block text-xs font-semibold text-slate-300 mb-2">
+                  Base de connaissances (mini-chat d'informations)
+                </label>
+                <div className="max-h-48 overflow-y-auto space-y-2 mb-3 pr-1">
+                  {editingHotel.knowledgeNotes.length === 0 && (
+                    <p className="text-xs text-slate-500 italic">
+                      Ajoutez une note (ex: "Le Wi-Fi s'appelle 123X, mot de passe K").
+                    </p>
+                  )}
+                  {editingHotel.knowledgeNotes.map((note, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-start justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs"
+                    >
+                      <span className="text-slate-200 break-words">{note}</span>
+                      <button
+                        onClick={() => handleRemoveNote(idx)}
+                        className="text-slate-500 hover:text-red-400 cursor-pointer shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <form onSubmit={handleAddNote} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={noteInput}
+                    onChange={(e) => setNoteInput(e.target.value)}
+                    placeholder="Ajouter un paragraphe ou une info..."
+                    className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    style={{ backgroundColor: editingHotel.themeColor }}
+                    className="text-slate-950 font-bold px-3 py-2 rounded-lg text-xs cursor-pointer"
+                  >
+                    Ajouter
+                  </button>
+                </form>
+              </div>
+            </aside>
+
+            {/* PANNEAU DROIT : Chambres & QR Codes */}
+            <section className="lg:col-span-7 bg-slate-900/60 border border-slate-800 rounded-2xl p-5">
+              <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+                <h2 className="text-lg font-bold">Chambres & QR Codes</h2>
+                <form onSubmit={handleAddRoom} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newRoomNumber}
+                    onChange={(e) => setNewRoomNumber(e.target.value)}
+                    placeholder="N° chambre (ex: 304)"
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm w-44"
+                  />
+                  <button
+                    type="submit"
+                    style={{ backgroundColor: editingHotel.themeColor }}
+                    className="text-slate-950 font-bold px-4 py-1.5 rounded-lg text-sm cursor-pointer"
+                  >
+                    + Ajouter
+                  </button>
+                </form>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-h-[680px] overflow-y-auto pr-1">
+                {editingHotel.rooms.map((room) => {
+                  const roomUrl = `${origin}/?hotel=${editingHotel.id}&room=${room.number}`;
+                  return (
+                    <div
+                      key={room.number}
+                      className={`rounded-xl border p-4 flex flex-col items-center gap-3 transition ${
+                        room.active
+                          ? "bg-slate-950 border-slate-700"
+                          : "bg-slate-950/40 border-slate-800 opacity-60"
+                      }`}
+                    >
+                      <div className="w-full flex justify-between items-center">
+                        <span className="font-bold text-sm">Chambre {room.number}</span>
+                        <button
+                          onClick={() => toggleRoomActive(room.number)}
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-semibold cursor-pointer ${
+                            room.active
+                              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                              : "bg-slate-800 text-slate-400"
+                          }`}
+                        >
+                          {room.active ? "Active" : "Inactive"}
+                        </button>
+                      </div>
+
+                      {room.active && origin && (
+                        <div className="bg-white p-2 rounded-lg">
+                          <QRCodeCanvas value={roomUrl} size={96} />
+                        </div>
+                      )}
+
+                      <div className="w-full flex gap-2">
+                        <button
+                          onClick={() => copyRoomLink(editingHotel.id, room.number)}
+                          className="flex-1 text-xs py-1.5 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                        >
+                          {copiedRoom === room.number ? "Copié ✓" : "Copier"}
+                        </button>
+                        <a
+                          href={`/?hotel=${editingHotel.id}&room=${room.number}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ backgroundColor: editingHotel.themeColor }}
+                          className="flex-1 text-center text-xs py-1.5 rounded text-slate-950 font-bold"
+                        >
+                          Ouvrir ↗
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           </div>
-          <span style={{ fontSize: "12px", background: "rgba(212,175,55,0.12)", color: "#d4af37", border: "1px solid rgba(212,175,55,0.3)", borderRadius: "999px", padding: "6px 14px", fontWeight: 600 }}>
+        </div>
+      </div>
+    );
+  }
+
+  // --- VUE PRINCIPALE : LISTE & CRÉATION D'HÔTELS ---
+  return (
+    <div className="min-h-screen bg-[#0b0e14] text-slate-100 p-8 font-sans">
+      <div className="max-w-7xl mx-auto">
+        <header className="flex justify-between items-center border-b border-amber-500/20 pb-6 mb-8">
+          <div>
+            <div className="text-[11px] tracking-[2px] uppercase text-amber-400 font-bold mb-1">
+              Layane • Plateforme Multi-Hôtels
+            </div>
+            <h1 className="text-3xl font-bold">Console d'Administration</h1>
+          </div>
+          <span className="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-full px-4 py-1.5 font-semibold">
             ● Production Live
           </span>
         </header>
 
-        <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginBottom: "36px" }}>
-          <div style={{ backgroundrgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", padding: "20px" }}>
-            <div style={{ fontSize: "12px", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1px" }}>Hôtels Connectés</div>
-            <div style={{ fontSize: "32px", fontWeight: 700, color: "#fff", marginTop: "8px" }}>{hotels.length}</div>
-          </div>
-          <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", padding: "20px" }}>
-            <div style={{ fontSize: "12px", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1px" }}>Suites Déployées</div>
-            <div style={{ fontSize: "32px", fontWeight: 700, color: "#d4af37", marginTop: "8px" }}>{totalSuites}</d          </div>
-          <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", padding: "20px" }}>
-            <div style={{ fontSize: "12px", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1px" }}>Concierge IA</div>
-            <div style={{ fontSize: "32px", fontWeight: 700, color: "#4ade80", marginTop: "8px" }}>Actif</div>
-          </div>
-        </section>
-
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(340px, 420px) 1fr", gap: "32px", alignItems: "start", marginBottom: "40px" }}>
-          <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(212,175,55,0.25)", borderRadius: "16px", padding: "28px" }}>
-            <h2 style={{ fontSize: "18px", margin: "0 0 20px 0", color: "#fff", display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ color: "#d4af37" }}>✦</span> Ajouter un Établissement
-            </h2>
-            <form onSubmit={handleCreateHotel} style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* Formulaire création */}
+          <form
+            onSubmit={handleCreateHotel}
+            className="lg:col-span-4 bg-slate-900/60 border border-amber-500/30 rounded-2xl p-6 space-y-4 h-fit"
+          >
+            <h2 className="text-lg font-bold text-amber-400">✦ Ajouter un Hôtel</h2>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Nom de l'hôtel</label>
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                required
+                placeholder="ex: Four Seasons Casablanca"
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#cbd5e1", marginBottom: "6px" }}>Nom de l'Hôtel</label>
+                <label className="block text-xs text-slate-300 mb-1">Ville</label>
                 <input
                   type="text"
-                  placeholder="ex: Four Seasons Casablanc                 value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  style={{ width: "100%", padding: "12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "8px", color: "#fff", boxSizing: "border-box" }}
+                  value={newCity}
+                  onChange={(e) => setNewCity(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#cbd5e1", marginBottom: "6px" }}>Ville</label>
-                  <input
-                    type="text"
-                    placeholder="Casablanca"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
-                    style={{ width: "100%", padding: "12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "8px", color: "#fff", boxSizing: "border-box" }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight 600, color: "#cbd5e1", marginBottom: "6px" }}>Nb Chambres</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="1500"
-                    value={roomCount}
-                    onChange={(e) => setRoomCount(Number(e.target.value))}
-                    required
-                    style={{ width: "100%", padding: "12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "8px", color: "#fff", boxSizing: "border-box" }}
-                  />
-                </div>
-              </div>
-
               <div>
-                <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#cbd5e1", marginBottom: "6px" }}>Logo (.PNG)</label>
+                <label className="block text-xs text-slate-300 mb-1">Nb Chambres</label>
                 <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handleLogoUpload}
-                  style={{ width: "100%", fontSize: "12px", color: "#94a3b8" }}
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={newRoomCount}
+                  onChange={(e) => setNewRoomCount(Number(e.target.value))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
                 />
-                {logoPreview && (
-                  <div style={{ marginTop: "10px", padding: "10px", background: "#05070a", borderRadius: "8px", border: "1px dashed rgba(212,175,55,0.4)", textAlign: "center" }}>
-                    <img src={logoPreview} alt="Aperçu" style={{ maxHeight: "50px", maxWidth: "100%", objectFit: "contain" }} />
-                  </div>
-                )}
               </div>
-
-              <button
-                type="submit"
-                style={{
-                  marginTop: "8px",
-                  padding: "14px",
-                  background: "linear-gradient(135deg, #d4af37 0%, #aa8417 100%)",
-                  color: "#0b0e14",
-                  border: "none",
-                  borderRadius: "8px",
-                  fontWeight: 700,
-                 fontSize: "14px",
-                  cursor: "pointer",
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Couleur de l'hôtel</label>
+              <input
+                type="color"
+                value={newColor}
+                onChange={(e) => setNewColor(e.target.value)}
+                className="w-16 h-9 bg-transparent border border-slate-700 rounded cursor-pointer"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Logo / Photo (.PNG / .JPG)</label>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) readImageAsDataUrl(file, setNewLogo);
                 }}
+                className="text-xs text-slate-400"
+              />
+              {newLogo && (
+                <img src={newLogo} alt="Aperçu" className="mt-2 h-14 object-contain rounded bg-slate-950 p-1" />
+              )}
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm cursor-pointer"
+            >
+              Créer & Ouvrir l'éditeur
+            </button>
+          </form>
+
+          {/* Liste des hôtels */}
+          <div className="lg:col-span-8 space-y-3">
+            <h2 className="text-lg font-bold mb-2">Établissements ({hotels.length})</h2>
+            {hotels.map((hotel) => (
+              <div
+                key={hotel.id}
+                className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 flex items-center justify-between gap-4"
               >
-                Générer l'Hôtel & les Suites
-              </button>
-            </form>
-          </section>
-
-          <section>
-            <h2 style={{ fontSize: "18px", margin: "0 0 20px 0", color: "#fff" }}>
-              Établissements ({hotels.length})
-            </h2>
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-              {hotels.map((hotel) => {
-                const isSelected = selectedHotel?.id === hotel.id;
-                return (
+                <div className="flex items-center gap-4">
                   <div
-                    key={hotel.id}
-                    onClick={() => setSelectedHotel(hotel)}
-                    style={{
-                      background: isSelected ? "rgba(212,175,55,0.08)" : "rgba(255,255,255,0.02)",
-                      border: isSelected ? "1px solid #d4af37" : "1px solid rgba(255,255,255,0.08)",
-                      borderRadius: "12px",
-                      padding: "18px 2,
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
+                    className="w-14 h-14 rounded-xl flex items-center justify-center font-bold overflow-hidden border shrink-0"
+                    style={{ borderColor: hotel.themeColor, backgroundColor: "rgba(255,255,255,0.04)" }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                      <div style={{ width: "44px", height: "44px", borderRadius: "8px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, color: "#d4af37", overflow: "hidden" }}>
-                        {hotel.logo ? (
-                          <img src={hotel.logo} alt={hotel.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                        ) : (
-                          hotel.name.charAt(0)
-                        )}
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: "16px", color: isSelected ? "#fff" : "#cbd5e1" }}>{hotel.name}</div>
-                        <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>{hotel.city} • {hotel.roomCount} suites</div>
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                      <button
-                        onClick={(e) => handleDeleteHotel(hotel.id, e)}
-                        style={{ background: "transparent", border: "none", color: "#64748b", cursor: "pointer", fontSize: "14px" }}
-                      >
-                        ✕
-                      </button>
-                      <span style={{ fontSize: "12px", color: "#d4af37", fontWeight: 600 }}>Sélectionner &rarr;</span>
-                    </div>
+                    {hotel.logo ? (
+                      <img src={hotel.logo} alt={hotel.name} className="w-full h-full object-contain" />
+                    ) : (
+                      <span style={{ color: hotel.themeColor }}>{hotel.name.charAt(0)}</span>
+                    )}
                   </div>
-                );
-              })}
-            </          </section>
-        </div>
-
-        {selectedHotel && (
-          <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "16px", padding: "28px" }}>
-            <h3 style={{ fontSize: "20px", margin: "0 0 6px 0", color: "#fff" }}>
-              Accès Suites & Chambres — {selectedHotel.name}
-            </h3>
-            <p style={{ margin: "0 0 20px 0", fontSize: "13px", color: "#94a3b8" }}>
-              Liens uniques de la chambre 1 à {selectedHotel.roomCount} :
-            </p>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "12px", maxHeight: "360px", overflowY: "auto" }}>
-              {Array.from({ length: selectedHotel.roomCount }, (_, > i + 1).map((roomNum) => (
-                <div
-                  key={roomNum}
-                  style={{
-                    background: "rgba(255,255,255,0.03)",
-                    border: "1px solid rgba(255,255,255,0.06)",
-                    borderRadius: "8px",
-                    padding: "10px 14px",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <span style={{ fontWeight: 600, fontSize: "13px", color: "#e2e8f0" }}>Chambre {roomNum}</span>
-                  <div style={{ display: "flex", gap: "6px" }}>
-                    <button
-                      onClick={() => copyRoomLink(roomNum)}
-                      style={{
-                        padding: "4px 8px",
-                        fontSize: "11px",
-                        background: copiedRoom === roomNum ? "#16a34a" : "rgba(255,255,255,0.08)",
-                        color: "#fff",
-                        border: "none",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {copiedRoom === roomNum ? "Copié" : "Copier"}
-                    </button>
-                    <a
-                      href={`/?hotel=${selectedHotel.id}&room=${roomNum}`}
-                      target="_blank"
-                     rel="noreferrer"
-                      style={{
-                        padding: "4px 8px",
-                        fontSize: "11px",
-                        background: "rgba(212,175,55,0.2)",
-                        color: "#d4af37",
-                        textDecoration: "none",
-                        borderRadius: "4px",
-                        fontWeight: 600,
-                      }}
-                    >
-                      ↗
-                    </a>
+                  <div>
+                    <div className="font-bold text-base">{hotel.name}</div>
+                    <div className="text-xs text-slate-400">
+                      {hotel.city} • {hotel.rooms.length} chambres
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
-
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setEditingHotel(hotel)}
+                    className="px-4 py-2 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30 text-xs font-semibold cursor-pointer"
+                  >
+                    Éditer
+                  </button>
+                  <button
+                    onClick={() => handleDeleteHotel(hotel.id)}
+                    className="px-3 py-2 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 text-xs font-semibold cursor-pointer"
+                  >
+                    Supprimer
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
