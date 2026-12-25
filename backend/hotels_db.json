@@ -1,0 +1,114 @@
+[
+  {
+    "id": "kenzi-tower",
+    "name": "Kenzi Tower Hotel",
+    "city": "Casablanca",
+    "logo": "",
+    "themeColor": "#d4af37",
+    "description": "Hôtel 5 étoiles situé au Twin Center à Casablanca avec vue panoramique.",
+    "wifiInfo": "Réseau 'Kenzi-Guest', accès direct gratuit.",
+    "websiteUrl": "",
+    "knowledgeNotes": [
+      "Sky 28 : Bar panoramique au 28ème étage, 17h à 01h.",
+      "Sensori Spa : 2ème étage, 09h à 21h.",
+      "Réception & Room Service : Touche 0 ou 9."
+    ],
+    "rooms": [
+      {
+        "number": "101",
+        "active": true
+      },
+      {
+        "number": "102",
+        "active": true
+      },
+      {
+        "number": "103",
+        "active": true
+      },
+      {
+        "number": "104",
+        "active": true
+      },
+      {
+        "number": "105",
+        "active": true
+      },
+      {
+        "number": "106",
+        "active": true
+      },
+      {
+        "number": "107",
+        "active": true
+      },
+      {
+        "number": "108",
+        "active": true
+      },
+      {
+        "number": "109",
+        "active": true
+      },
+      {
+        "number": "110",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "royal-mansour",
+    "name": "Royal Mansour",
+    "city": "Marrakech",
+    "logo": "",
+    "themeColor": "#c5a880",
+    "description": "Palace d'exception au cœur de la ville ocre.",
+    "wifiInfo": "Réseau 'RM-Guest', mot de passe fourni à l'arrivée.",
+    "websiteUrl": "",
+    "knowledgeNotes": [
+      "Spa Royal Mansour ouvert de 09h à 20h."
+    ],
+    "rooms": [
+      {
+        "number": "1",
+        "active": true
+      },
+      {
+        "number": "2",
+        "active": true
+      },
+      {
+        "number": "3",
+        "active": true
+      },
+      {
+        "number": "4",
+        "active": true
+      },
+      {
+        "number": "5",
+        "active": true
+      },
+      {
+        "number": "6",
+        "active": true
+      },
+      {
+        "number": "7",
+        "active": true
+      },
+      {
+        "number": "8",
+        "active": true
+      },
+      {
+        "number": "9",
+        "active": true
+      },
+      {
+        "number": "10",
+        "active": true
+      }
+    ]
+  }
+]
